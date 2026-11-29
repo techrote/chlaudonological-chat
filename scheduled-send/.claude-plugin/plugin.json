@@ -1,0 +1,8 @@
+{
+  "name": "scheduled-send",
+  "version": "0.1.0",
+  "description": "Minimal single-message scheduled send for Claude Code.",
+  "author": {
+    "name": "techrote"
+  }
+}

@@ -1,0 +1,13 @@
+{
+  "name": "chlaudonological-chat",
+  "owner": {
+    "name": "techrote"
+  },
+  "plugins": [
+    {
+      "name": "scheduled-send",
+      "source": "./scheduled-send",
+      "description": "One scheduled plain-text message in the current Claude Code session."
+    }
+  ]
+}
