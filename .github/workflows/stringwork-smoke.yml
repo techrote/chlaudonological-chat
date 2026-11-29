@@ -1,0 +1,17 @@
+name: STRINGWORK smoke
+on:
+  pull_request:
+    paths:
+      - 'labware/**'
+      - '.github/workflows/stringwork-smoke.yml'
+jobs:
+  smoke:
+    runs-on: windows-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm test
+        working-directory: labware
