@@ -1,0 +1,13 @@
+{
+  "name": "chlaudo-desktop-probe",
+  "owner": {
+    "name": "techrote"
+  },
+  "plugins": [
+    {
+      "name": "desktop-probe",
+      "source": "./probe",
+      "description": "Disposable DESKTOP-001 capability probes."
+    }
+  ]
+}
