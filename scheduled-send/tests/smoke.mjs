@@ -15,7 +15,7 @@ async function exercise(register,dueTime) {
   const api={clock:{now:async()=>now,every:(_ms,fn)=>{timer=fn;return{cancel(){}};}},
     session:{id:async()=>sid},prompt:{read:async()=>({text:draft,cursor:draft.length}),submit:async arg=>{
       sends.push(arg);if(response==="throw")throw Error("transport uncertain");
-      return response==="drop"?{drop:"Stopped by host"}:response==="unknown"?{}:{text:arg.text};
+      return response==="drop"?{drop:"Stopped by host"}:response==="unknown"?{}:response==="changed"?{text:"different text"}:{text:arg.text};
     }},
     ui:{resolve:()=>Object.fromEntries(["Box","Button","Input","Text"].map(x=>[x,p=>({type:x,...p})])),
       invalidate(){},log:x=>logs.push(x)}};
@@ -43,6 +43,14 @@ async function exercise(register,dueTime) {
   check(sends.length===3,"session mismatch never submits");
   await arm("16:06");await handlers["session.end"](api,{},next);now=new Date(2026,10,29,16,6).getTime();await fire();
   check(sends.length===3,"session end clears waiting slot");
+  await handlers["session.start"](api,{},next);
+  now=new Date(2026,10,29,16,6).getTime();
+  await arm("16:07");response="unknown";now=new Date(2026,10,29,16,7).getTime();await fire();await fire();
+  check(sends.length===4 && (await draw()).children.some(x=>x.children?.[0]?.includes("Uncertain delivery")),"unknown result held without retry");
+  await (await draw()).children.find(x=>x.key==="cancel").onPress();
+  await arm("16:08");response="changed";now=new Date(2026,10,29,16,8).getTime();await fire();await fire();
+  check(sends.length===5 && (await draw()).children.some(x=>x.children?.[0]?.includes("different text")),"rewritten result held without retry");
+  check(!((await handlers["ui.render"](api,{component:"AbovePrompt",props:{hasSurvey:true}},next)).children),"yield band to survey");
   return checks;
 }
 console.log(await exercise(register,dueTime));

@@ -61,8 +61,10 @@ async function tick($) {
     if (slot!==job) return;
     if (result?.drop) {
       job.state="held"; notice="Not sent: "+result.drop; log($,job,"held",result.drop);
+    } else if (result?.text===job.text) {
+      slot=null; notice="Host reported submission; inspect the transcript."; log($,job,"submitted");
     } else if (typeof result?.text==="string") {
-      slot=null; notice="Submitted."; log($,job,"submitted");
+      job.state="held"; notice="Host reported different text; inspect the transcript. No retry."; log($,job,"uncertain","text changed");
     } else {
       job.state="held"; notice="Uncertain delivery; inspect the transcript. No retry."; log($,job,"uncertain");
     }
@@ -84,6 +86,7 @@ export function register(on) {
     return next(e);
   });
   on("ui.render",{component:"AbovePrompt"},async ($,e,next)=>{
+    if (e.props?.hasSurvey) return next(e);
     const {Box,Button,Input,Text}=$.ui.resolve(e);
     const children=[];
     if (slot) {

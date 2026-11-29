@@ -1,0 +1,8 @@
+{
+  "name": "desktop-probe",
+  "version": "0.1.0",
+  "description": "Disposable local Claude Desktop capability characterization.",
+  "author": {
+    "name": "techrote"
+  }
+}
