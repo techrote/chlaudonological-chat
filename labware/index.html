@@ -1,0 +1,192 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>CHLAUDO / Stringwork</title>
+<style>
+:root { color-scheme: light dark; font: 15px system-ui, sans-serif; }
+body { max-width: 950px; margin: 24px auto; padding: 0 16px; }
+h1 { font-size: 1.5rem; margin-bottom: 4px; } h2 { font-size: 1.1rem; }
+section, article { border: 1px solid #8887; border-radius: 6px; padding: 14px; margin: 12px 0; }
+label { display: block; margin: 8px 0; } input, textarea, button { font: inherit; padding: 6px; }
+input, textarea { box-sizing: border-box; max-width: 100%; } textarea { width: 100%; min-height: 100px; resize: vertical; }
+button { margin: 3px 6px 3px 0; cursor: pointer; } button:disabled { cursor: default; }
+small, .muted { opacity: .8; } pre { white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; }
+code { overflow-wrap: anywhere; } #notice { min-height: 1.5em; } .state { font-weight: bold; }
+[hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<h1>CHLAUDO / Stringwork</h1>
+<div class="muted">Local Labware · one selected session · queue lives until broker stops</div>
+<p id="notice" role="status"></p>
+<section id="admission">
+<h2>1. Local admission</h2>
+<label>Declared client <input id="client" value="human-browser"></label>
+<button id="challenge">Get fresh write proof</button>
+<div id="proof" hidden>
+<p>Append this exact line to <code id="scratchpad"></code> in your editor, on a new line. Save the file, then verify.</p>
+<pre id="line"></pre>
+<button id="copyProof">Copy proof line</button><button id="verify">Verify write proof</button>
+<small id="expiry"></small>
+</div>
+</section>
+<div id="workspace" hidden>
+<section>
+<h2>2. Selected target</h2>
+<p id="selected">No target selected.</p>
+<form id="attach">
+<label>Session ID <input id="sessionId" value="demo-session" required></label>
+<label>Adapter ID <input id="adapterId" value="simulated" required></label>
+<button>Select for this broker run</button>
+</form>
+<p id="simulationNote" hidden><strong>Simulation only.</strong> Run <code>node simulator.mjs SESSION_ID</code> in another terminal. No Desktop integration is installed.</p>
+</section>
+<section>
+<h2 id="composeTitle">3. Compose</h2>
+<form id="compose">
+<label>Declared sender <input id="sender" value="human" required></label>
+<label>Plain text <textarea id="messageText" required></textarea></label>
+<label>Not before (local time; blank = now) <input id="dueAt" type="datetime-local" step="1"></label>
+<button id="saveMessage">Queue message</button><button type="button" id="discardEdit" hidden>Discard edit</button>
+</form>
+</section>
+<section>
+<h2>4. Queue and history</h2>
+<button id="refresh">Refresh</button>
+<div id="messages"></div>
+</section>
+</div>
+<script>
+'use strict';
+const $ = id => document.getElementById(id);
+let token = null, challenge = null, editing = null, selected = null, refreshSequence = 0;
+const notice = text => { $('notice').textContent = text; };
+async function api(method, path, body) {
+  const response = await fetch(path, {
+    method, headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: 'Bearer ' + token } : {}) },
+    ...(body === undefined ? {} : { body: JSON.stringify(body) })
+  });
+  const result = await response.json();
+  if (!response.ok) {
+    if (response.status === 401) {
+      token = null; $('workspace').hidden = true; $('admission').hidden = false;
+      $('proof').hidden = true; resetCompose();
+    }
+    throw new Error(result.error || String(response.status));
+  }
+  return result;
+}
+function action(fn) { return async event => {
+  event?.preventDefault();
+  try { await fn(event); } catch (error) { notice(error.message); }
+}; }
+$('challenge').onclick = action(async () => {
+  challenge = await api('POST', '/challenge', {});
+  $('scratchpad').textContent = challenge.scratchpad;
+  $('line').textContent = challenge.line;
+  $('expiry').textContent = 'Expires ' + new Date(challenge.expiresAt).toLocaleTimeString();
+  $('proof').hidden = false;
+});
+$('copyProof').onclick = action(async () => {
+  await navigator.clipboard.writeText(challenge.line);
+  notice('Proof copied. Append it to the scratchpad and save.');
+});
+$('verify').onclick = action(async () => {
+  const result = await api('POST', '/admit', { challengeId: challenge.challengeId, client: $('client').value });
+  token = result.token;
+  $('admission').hidden = true; $('workspace').hidden = false;
+  notice('Admitted as ' + result.client + ' (declared label).');
+  await refresh();
+});
+$('attach').onsubmit = action(async () => {
+  await api('POST', '/adapter/attach', { sessionId: $('sessionId').value, adapterId: $('adapterId').value });
+  notice('Target selected for this broker run.');
+  await refresh();
+});
+function resetCompose() {
+  editing = null;
+  $('composeTitle').textContent = '3. Compose';
+  $('saveMessage').textContent = 'Queue message';
+  $('discardEdit').hidden = true;
+  $('messageText').value = ''; $('dueAt').value = '';
+}
+function localInput(iso) {
+  const date = new Date(iso);
+  date.setMinutes(date.getMinutes() - date.getTimezoneOffset());
+  return date.toISOString().slice(0, 19);
+}
+$('discardEdit').onclick = resetCompose;
+$('compose').onsubmit = action(async () => {
+  const dueAt = $('dueAt').value ? new Date($('dueAt').value).toISOString() : null;
+  const payload = { text: $('messageText').value, sender: $('sender').value, dueAt };
+  await api(editing ? 'PATCH' : 'POST', editing ? '/messages/' + editing : '/messages', payload);
+  notice(editing ? 'Queued message updated.' : 'Message queued.');
+  resetCompose();
+  await refresh();
+});
+function element(tag, value, cls) {
+  const e = document.createElement(tag); e.textContent = value;
+  if (cls) e.className = cls;
+  return e;
+}
+function button(label, fn) {
+  const e = element('button', label); e.type = 'button'; e.onclick = action(fn); return e;
+}
+function drawMessages(messages) {
+  const root = $('messages');
+  root.replaceChildren();
+  if (!messages.length) root.append(element('p', 'No messages yet.'));
+  for (const m of messages) {
+    const card = document.createElement('article');
+    card.append(element('div', m.state + (m.adapterId === 'simulated' ? ' · SIMULATED TARGET' : ''), 'state'));
+    card.append(element('div', m.sender + ' · admitted client: ' + m.client));
+    card.append(element('small', 'Created ' + new Date(m.createdAt).toLocaleString() + ' · due ' + new Date(m.dueAt).toLocaleString() + ' · session ' + m.sessionId));
+    card.append(element('pre', m.text));
+    card.append(element('small', 'ID ' + m.id + (m.attemptId ? ' · attempt ' + m.attemptId : '')));
+    if (m.outcome) card.append(element('p', m.outcome.reason + ' · ' + new Date(m.outcome.at).toLocaleString()));
+    const actions = document.createElement('div');
+    if (m.state === 'queued') {
+      actions.append(button('Edit', () => {
+        editing = m.id;
+        $('composeTitle').textContent = '3. Edit queued message';
+        $('saveMessage').textContent = 'Save edit';
+        $('discardEdit').hidden = false;
+        $('messageText').value = m.text; $('sender').value = m.sender;
+        $('dueAt').value = localInput(m.dueAt);
+        $('messageText').focus();
+      }));
+      actions.append(button('Dispatch now', async () => {
+        await api('PATCH', '/messages/' + m.id, { dueAt: null });
+        notice('Due now; waits for matching adapter claim.'); await refresh();
+      }));
+      actions.append(button('Cancel', async () => {
+        await api('DELETE', '/messages/' + m.id);
+        if (editing === m.id) resetCompose();
+        notice('Cancelled before dispatch.'); await refresh();
+      }));
+    }
+    actions.append(button('Copy text', async () => {
+      await navigator.clipboard.writeText(m.text); notice('Text copied for manual use.');
+    }));
+    card.append(actions); root.append(card);
+  }
+}
+async function refresh() {
+  if (!token) return;
+  const seq = ++refreshSequence;
+  const [session, messages] = await Promise.all([api('GET', '/session'), api('GET', '/messages')]);
+  if (seq !== refreshSequence || !token) return;
+  selected = session;
+  $('selected').textContent = selected ? selected.sessionId + ' / ' + selected.adapterId : 'No target selected.';
+  $('attach').hidden = !!selected;
+  $('simulationNote').hidden = selected?.adapterId !== 'simulated';
+  $('saveMessage').disabled = !selected;
+  drawMessages(messages);
+}
+$('refresh').onclick = action(refresh);
+setInterval(() => { if (token) refresh().catch(error => notice(error.message)); }, 1500);
+</script>
+</body>
+</html>
